@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover" />
+  <title>剣蛇バトル</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #10251f; touch-action: none; }
+    canvas { width: 100%; height: 100%; display: block; }
+    #hud { position: fixed; left: 12px; top: env(safe-area-inset-top, 12px); color: white; font: 700 16px system-ui; text-shadow: 0 2px 3px #000; pointer-events: none; }
+    #hp { width: 180px; height: 16px; border: 2px solid #fff; border-radius: 10px; background: #333; margin-top: 6px; overflow: hidden; }
+    #hpFill { width: 100%; height: 100%; background: #50df75; }
+    #start { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(4,20,15,.72); color: white; text-align: center; font-family: system-ui; }
+    #start div { background: #18392e; border: 2px solid #72c69a; border-radius: 18px; padding: 24px; width: min(360px, calc(100vw - 32px)); }
+    button { border: 0; border-radius: 12px; background: #62d18a; color: #082116; font-size: 20px; font-weight: 800; padding: 14px 28px; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="hud">スコア: <span id="score">0</span><div id="hp"><div id="hpFill"></div></div></div>
+  <div id="start"><div><h1>剣蛇バトル</h1><p>画面をドラッグして移動<br>腕から正面衝突すると相手が負け！</p><button id="play">スタート</button></div></div>
+<script>
+(() => {
+  const canvas = document.getElementById('game'), ctx = canvas.getContext('2d');
+  let W=0,H=0,DPR=1, worldW=2400, worldH=1600;
+  let player, enemies=[], orbs=[], running=false, score=0, last=0, pointer=null;
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const rand=(a,b)=>a+Math.random*(b-a);
+  const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+
+  function resize(){ DPR=Math.min(devicePixelRatio||1,2); W=innerWidth; H=innerHeight; canvas.width=W*DPR; canvas.height=H*DPR; canvas.style.width=W+'px'; canvas.style.height=H+'px'; ctx.setTransform(DPR,0,0,DPR,0,0); }
+  addEventListener('resize',resize); resize();
+
+  function newEnemy(){
+    const colors=['#ef6b6b','#f3bd4f','#5eaaff','#be77d9','#62d6b4'];
+    return {x:rand(80,worldW-80),y:rand(80,worldH-80),a:rand(0,6.28),r:17,hp:100,maxHp:100,
+      speed:rand(1.3,2.2),color:colors[Math.floor(Math.random()*colors.length)],turn:rand(0,200),sword:rand(.8,1.2),side:1};
+  }
+  function reset(){
+    score=0; player={x:worldW/2,y:worldH/2,a:0,r:19,hp:100,maxHp:100,speed:3.2};
+    enemies=[]; orbs=[];
+    for(let i=0;i<28;i++) enemies.push(newEnemy());
+    for(let i=0;i<180;i++) orbs.push({x:rand(30,worldW-30),y:rand(30,worldH-30),r:rand(3,7),c:['#fff176','#ff8a80','#80d8ff'][i%3]});
+  }
+  function spawnEnemy(){ if(enemies.length<28) enemies.push(newEnemy()); }
+
+  const getPos=e=>{const p=e.touches?e.touches[0]:e; return {x:p.clientX,y:p.clientY};};
+  canvas.addEventListener('pointerdown',e=>{pointer=getPos(e); canvas.setPointerCapture?.(e.pointerId);});
+  canvas.addEventListener('pointermove',e=>{if(pointer) pointer=getPos(e);});
+  canvas.addEventListener('pointerup',()=>pointer=null);
+  canvas.addEventListener('pointercancel',()=>pointer=null);
+
+  document.getElementById('play').onclick=()=>{reset();running=true;document.getElementById('start').style.display='none';last=performance.now();requestAnimationFrame(loop);};
+
+  function swordPos(p){ const len=p.r+25*p.sword; return {x:p.x+Math.cos(p.a)*len,y:p.y+Math.sin(p.a)*len,r:13*p.sword}; }
+  function faceHit(a,b){ const d=dist(a,b); const aToB=Math.atan2(b.y-a.y,b.x-a.x); const angle=clamp(Math.abs(((aToB-a.a+Math.PI)%(Math.PI*2))-Math.PI),0,Math.PI); return d<a.r+b.r+8 && angle<0.9; }
+
+  function update(dt){
+    if(pointer){ player.a=Math.atan2(pointer.y-H/2,pointer.x-W/2); }
+    player.x=clamp(player.x+Math.cos(player.a)*player.speed*dt,player.r,worldW-player.r);
+    player.y=clamp(player.y+Math.sin(player.a)*player.speed*dt,player.r,worldH-player.r);
+
+    for(const e of enemies){
+      e.turn-=dt;
+      if(e.turn<=0){
+        e.turn=rand(45,150);
+        e.a+=rand(-2.2,2.2);
+        if(Math.random()<.55){
+          const useTarget=Math.random()<.7?player:null;
+          if(useTarget) e.a=Math.atan2(useTarget.y-e.y,useTarget.x-e.x)+rand(-.4,.4);
+        }
+      }
+      if(Math.random()<.018) e.side*=-1;
+      e.a+=Math.sin(performance.now()/700+e.x)*.012*e.side;
+      e.x=clamp(e.x+Math.cos(e.a)*e.speed*dt,e.r,worldW-e.r);
+      e.y=clamp(e.y+Math.sin(e.a)*e.speed*dt,e.r,worldH-e.r);
+
+      const sword=swordPos(e);
+      if(dist(sword,player)<sword.r+player.r){
+        player.hp-=.75*e.sword*dt;
+      }
+      if(faceHit(player,e)){
+        const pa=Math.atan2(e.y-player.y,e.x-player.x), pe=Math.atan2(player.y-e.y,player.x-e.y);
+        const diff=Math.abs(((pa-player.a+Math.PI)%(Math.PI*2))-Math.PI);
+        const diffE=Math.abs(((pe-e.a+Math.PI)%(Math.PI*2))-Math.PI);
+        if(diff<diffE && faceHit(player,e)){ player.hp-=4*dt; }
+      }
+
+      const ps=swordPos(player);
+      if(dist(ps,e)<ps.r+e.r){
+        e.hp-=.72*dt;
+        if(e.hp<=0){
+          score+=10;
+          for(let i=0;i<8;i++) orbs.push({x:e.x+rand(-20,20),y:e.y+rand(-20,20),r:5,c:'#ffb74d'});
+          Object.assign(e,newEnemy());
+        }
+      }
+    }
+
+    for(let i=orbs.length-1;i>=0;i--){
+      const o=orbs[i]; if(dist(o,player)<player.r+o.r){ orbs.splice(i,1); score++; player.hp=clamp(player.hp+1,0,100); }
+    }
+    for(let i=orbs.length;i<180;i++) orbs.push({x:rand(30,worldW-30),y:rand(30,worldH-30),r:rand(3,7),c:['#fff176','#ff8a80','#80d8ff'][i%3]});
+    player.hp=clamp(player.hp,0,100);
+    document.getElementById('score').textContent=score;
+    document.getElementById('hpFill').style.width=player.hp+'%';
+    spawnEnemy();
+
+    if(player.hp<=0){
+      running=false;
+      const start=document.getElementById('start'); start.style.display='grid'; start.querySelector('div').innerHTML=`<h1>ゲームオーバー</h1><p>スコア: ${score}</p><button id="again">もう一度</button>`;
+      document.getElementById('again').onclick=()=>{start.style.display='none';reset();running=true;last=performance.now();requestAnimationFrame(loop);};
+    }
+  }
+
+  function drawBody(p){
+    ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.a);
+    ctx.fillStyle=p.color||'#50d68a'; ctx.beginPath(); ctx.arc(0,0,p.r,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#f5b6a0'; ctx.beginPath(); ctx.arc(p.r*.45,0,p.r*.48,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#172d28'; ctx.beginPath(); ctx.arc(p.r*.65,-p.r*.18,2.5,0,Math.PI*2); ctx.arc(p.r*.65,p.r*.18,2.5,0,Math.PI*2); ctx.fill();
+    ctx.restore();
+    const sp={...p,x:p.x+Math.cos(p.a)*(p.r+12*p.sword),y:p.y+Math.sin(p.a)*(p.r+12*p.sword)};
+    ctx.save(); ctx.translate(sp.x,sp.y); ctx.rotate(p.a); ctx.fillStyle='#d9f0ef'; ctx.fillRect(-3,-5,30*p.sword,10); ctx.fillStyle='#fff'; ctx.fillRect(20*p.sword,-5,8*p.sword,10); ctx.restore();
+  }
+  function draw(){
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+    ctx.fillStyle='#a8d7a1'; ctx.fillRect(0,0,W,H);
+    const camX=clamp(player.x-W/2,0,worldW-W), camY=clamp(player.y-H/2,0,worldH-H);
+    ctx.save(); ctx.translate(-camX,-camY);
+    ctx.fillStyle='#86c57f'; for(let x=0;x<worldW;x+=80) for(let y=0;y<worldH;y+=80){ ctx.fillRect(x+((y/80)%2)*20,y,42,42); }
+    for(const o of orbs){ ctx.fillStyle=o.c; ctx.beginPath(); ctx.arc(o.x,o.y,o.r,0,Math.PI*2); ctx.fill(); }
+    for(const e of enemies) drawBody(e);
+    drawBody(player);
+    ctx.restore();
+  }
+  function loop(t){ if(!running)return; const dt=Math.min((t-last)/16.667,2); last=t; update(dt); draw(); if(running)requestAnimationFrame(loop); }
+})();
+</script>
+</body>
+</html>
